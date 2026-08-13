@@ -23,7 +23,7 @@ from sqlalchemy import (
     Index, Integer, Numeric, SmallInteger, String, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PgUUID, TSVECTOR
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
 from app.core.crypto import open_sealed, seal, unwrap
 from app.core.db import Base
@@ -115,6 +115,8 @@ class SourceAccount(Base, TimestampMixin):
     ENUM. New sources never require a DDL migration, only a new Connector class.
     """
     __tablename__ = "source_accounts"
+
+    kind = synonym("source_kind")
 
     id: Mapped[UUID] = _uuid_pk()
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
@@ -234,6 +236,10 @@ class InboundObject(Base, TimestampMixin):
     """
     __tablename__ = "inbound_objects"
 
+    subject = synonym("title")
+    account_id = synonym("source_account_id")
+    message_count = synonym("payload_count")
+
     id: Mapped[UUID] = _uuid_pk()
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     source_account_id: Mapped[UUID] = mapped_column(
@@ -320,6 +326,9 @@ class InboundPayload(Base):
     """
     __tablename__ = "inbound_payloads"
 
+    thread_id = synonym("object_id")
+    author_name = synonym("actor_name")
+
     id: Mapped[UUID] = _uuid_pk()
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     object_id: Mapped[UUID] = mapped_column(
@@ -384,6 +393,7 @@ class Signal(Base, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("object_id", "prompt_version", name="uq_signal_run"),
+        CheckConstraint(f"object_kind IN {OBJECT_KINDS}", name="ck_signal_object_kind"),
         CheckConstraint("urgency BETWEEN 0 AND 100", name="ck_signal_urgency"),
         CheckConstraint("opportunity_score BETWEEN 0 AND 100", name="ck_signal_opportunity"),
         Index("ix_signals_opportunity", "workspace_id", "opportunity_score"),

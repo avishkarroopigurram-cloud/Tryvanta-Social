@@ -81,8 +81,8 @@ async def score_object(ctx: dict, object_id: str) -> dict:
         intel, meta = await analyse(
             ctx["ai"],
             channel=obj.source_account.source_kind,
-            sender=obj.payloads[-1].author_name,
-            body=thread.transcript(obj.source_account.workspace.data_key, limit=3),
+            sender=obj.payloads[-1].actor_name,
+            body=obj.transcript(obj.source_account.workspace.data_key, limit=3),
         )
         obj.record_signal(intel, meta)
         await db.commit()
@@ -99,7 +99,7 @@ async def score_object(ctx: dict, object_id: str) -> dict:
 
 async def run_automations(ctx: dict, object_id: str) -> dict:
     async with sessionmaker() as db:
-        fired = await run_for_object(db, ctx, thread_id)
+        fired = await run_for_object(db, ctx, object_id)
     return {"fired": fired}
 
 
@@ -163,7 +163,7 @@ async def _load_object(db, object_id: str) -> InboundObject:
         .where(InboundObject.id == object_id)
     )
     if thread is None:
-        raise LookupError(f" {thread_id} no longer exists")
+        raise LookupError(f" {object_id} no longer exists")
     return thread
 
 
@@ -171,8 +171,8 @@ async def _due_accounts(db, kinds: list[str]) -> list:
     """Accounts whose poll interval has elapsed. Push channels never appear."""
     now = datetime.now(UTC)
     result = await db.execute(
-        select(SourceAccount.id, SourceAccount.kind, SourceAccount.last_synced_at)
-        .where(SourceAccount.kind.in_(kinds), SourceAccount.status == "connected")
+        select(SourceAccount.id, SourceAccount.source_kind, SourceAccount.last_synced_at)
+        .where(SourceAccount.source_kind.in_(kinds), SourceAccount.status == "connected")
     )
     return [
         account_id

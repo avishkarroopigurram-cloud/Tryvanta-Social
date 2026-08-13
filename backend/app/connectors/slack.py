@@ -23,7 +23,7 @@ API = "https://slack.com/api"
 
 @register
 class SlackAdapter(Connector):
-    source_kind = ChannelKind.SLACK
+    source_kind = "slack"
     supports_push = True
     scopes = ("channels:history", "groups:history", "im:history", "chat:write", "users:read")
 

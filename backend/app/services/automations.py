@@ -40,7 +40,7 @@ OPS: dict[str, Callable[[Any, Any], bool]] = {
 # Only these fields can be referenced by a rule. An unknown field is a rule
 # authoring bug and must fail loudly at save time, not silently at run time.
 FACTS = {
-    "channel", "category", "opportunity_score", "opportunity_kind", "urgency",
+    "channel", "source", "object_kind", "category", "opportunity_score", "opportunity_kind", "urgency",
     "sentiment", "estimated_value_usd", "sender", "subject", "body", "is_unread",
     "rating", "contact_tags", "language",
 }
@@ -83,11 +83,14 @@ def matches(trigger: dict, facts: dict[str, Any]) -> bool:
     return True
 
 
-def facts_for(thread: InboundObject, key: bytes) -> dict[str, Any]:
+def facts_for(obj: InboundObject, key: bytes) -> dict[str, Any]:
     intel = obj.current_signal
     last = obj.payloads[-1] if obj.payloads else None
+    source = getattr(getattr(obj, "source_account", None), "source_kind", None) or ""
     return {
-        "channel": str(obj.source_account.source_kind),
+        "channel": str(source),
+        "source": str(source),
+        "object_kind": obj.object_kind,
         "category": intel.category if intel else None,
         "opportunity_score": intel.opportunity_score if intel else 0,
         "opportunity_kind": intel.opportunity_kind if intel else None,
@@ -99,14 +102,14 @@ def facts_for(thread: InboundObject, key: bytes) -> dict[str, Any]:
         "subject": obj.title,
         "body": last.decrypt(key) if last and last.body_enc else None,
         "is_unread": obj.is_unread,
-        "contact_tags": thread.contact.tags if thread.contact else [],
+        "contact_tags": obj.contact.tags if obj.contact else [],
     }
 
 
 # ── Actions ─────────────────────────────────────────────────────────────────
 async def _notify(ctx, db, thread, params) -> dict:
-    await publish_event(ctx["redis"], obj.workspace_id, "notification", {
-        "thread_id": str(obj.id),
+    await publish_event(ctx["redis"], thread.workspace_id, "notification", {
+        "thread_id": str(thread.id),
         "title": params.get("title", "Something needs you"),
         "priority": params.get("priority", "normal"),
     })
@@ -120,7 +123,7 @@ async def _draft_reply(ctx, db, thread, params) -> dict:
     stall every other rule behind it.
     """
     await ctx["redis"].enqueue_job(
-        "draft_for_thread", str(obj.id), params.get("tone", "professional")
+        "draft_for_thread", str(thread.id), params.get("tone", "professional")
     )
     return {"queued": True}
 
@@ -142,8 +145,8 @@ async def _set_followup(ctx, db, thread, params) -> dict:
 
 
 async def _set_state(ctx, db, thread, params) -> dict:
-    obj.state = params["state"]
-    return {"state": obj.state}
+    thread.state = params["state"]
+    return {"state": thread.state}
 
 
 async def _boost_importance(ctx, db, thread, params) -> dict:
@@ -167,22 +170,22 @@ async def run_for_object(db: AsyncSession, ctx: dict, thread_id: str | UUID) -> 
     thread = await db.scalar(
         select(InboundObject)
         .options(
-            selectinload(InboundObject.messages),
-            selectinload(InboundObject.intelligence),
-            selectinload(InboundObject.account),
+            selectinload(InboundObject.payloads),
+            selectinload(InboundObject.signals),
+            selectinload(InboundObject.source_account),
             selectinload(InboundObject.contact),
         )
-        .where(InboundObject.id == object_id)
+        .where(InboundObject.id == thread_id)
     )
     if thread is None:
         return 0
 
     rules = await db.scalars(
         select(Automation).where(
-            Automation.workspace_id == obj.workspace_id, Automation.enabled.is_(True)
+            Automation.workspace_id == thread.workspace_id, Automation.enabled.is_(True)
         )
     )
-    key = obj.source_account.workspace.data_key
+    key = thread.source_account.workspace.data_key
     facts = facts_for(thread, key)
     fired = 0
 
@@ -190,7 +193,7 @@ async def run_for_object(db: AsyncSession, ctx: dict, thread_id: str | UUID) -> 
         if rule.trigger.get("event") != "thread.scored":
             continue
         if not matches(rule.trigger, facts):
-            db.add(AutomationRun(automation_id=rule.id, object_id=obj.id, status="skipped"))
+            db.add(AutomationRun(automation_id=rule.id, object_id=thread.id, status="skipped"))
             continue
 
         detail: dict[str, Any] = {}
@@ -214,7 +217,7 @@ async def run_for_object(db: AsyncSession, ctx: dict, thread_id: str | UUID) -> 
         rule.last_run_at = datetime.now(UTC)
         db.add(
             AutomationRun(
-                automation_id=rule.id, object_id=obj.id, status=status, detail=detail
+                automation_id=rule.id, object_id=thread.id, status=status, detail=detail
             )
         )
         fired += 1

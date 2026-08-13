@@ -49,15 +49,15 @@ async def list_accounts(user: CurrentUser, db: DB) -> list[AccountOut]:
     rows = await db.scalars(
         select(SourceAccount)
         .where(SourceAccount.workspace_id == user.workspace_id)
-        .order_by(SourceAccount.kind)
+        .order_by(SourceAccount.source_kind)
     )
     out = []
     for a in rows:
-        adapter = get(a.kind)
+        adapter = get(a.source_kind)
         out.append(
             AccountOut(
                 id=str(a.id),
-                kind=str(a.kind),
+                kind=str(a.source_kind),
                 display_name=a.display_name,
                 avatar_url=a.avatar_url,
                 status=a.status,
@@ -145,13 +145,13 @@ async def callback(
     existing = await db.scalar(
         select(SourceAccount).where(
             SourceAccount.workspace_id == workspace_id,
-            SourceAccount.kind == kind,
+            SourceAccount.source_kind == kind,
             SourceAccount.external_id == bundle.external_id,
         )
     )
     account = existing or SourceAccount(
         workspace_id=workspace.id,
-        kind=kind,
+        source_kind=kind,
         external_id=bundle.external_id,
     )
     account.display_name = bundle.display_name

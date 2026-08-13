@@ -15,7 +15,7 @@ from uuid import UUID
 
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
-    AsyncSession, async_sessionmaker, create_async_engine,
+    AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, MappedAsDataclass
 from sqlalchemy.pool import NullPool
@@ -28,21 +28,50 @@ class Base(DeclarativeBase):
     behaviour, and dataclass semantics fight with SQLAlchemy's default loading."""
 
 
-engine = create_async_engine(
-    settings.database_url,
-    echo=False,
-    pool_pre_ping=True,
-    # Tests run against a throwaway database; pooling there hides connection bugs.
-    poolclass=NullPool if settings.environment == "test" else None,
-    pool_size=20,
-    max_overflow=10,
-    pool_recycle=1800,
-    connect_args={"server_settings": {"application_name": "tryvanta-social"}},
-)
+engine: AsyncEngine | None = None
 
-sessionmaker = async_sessionmaker(
-    engine, class_=AsyncSession, expire_on_commit=False, autoflush=False
-)
+
+def _engine_kwargs() -> dict:
+    kwargs = {
+        "echo": False,
+        "pool_pre_ping": True,
+        "connect_args": {"server_settings": {"application_name": "tryvanta-social"}},
+    }
+    if settings.environment == "test":
+        kwargs["poolclass"] = NullPool
+    else:
+        kwargs.update({
+            "pool_size": 20,
+            "max_overflow": 10,
+            "pool_recycle": 1800,
+        })
+    return kwargs
+
+
+def init_engine() -> AsyncEngine:
+    global engine
+    if engine is None:
+        engine = create_async_engine(settings.database_url, **_engine_kwargs())
+    return engine
+
+
+def get_sessionmaker():
+    """Returns a new async sessionmaker bound to the lazy engine."""
+    return async_sessionmaker(
+        init_engine(),
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autoflush=False,
+    )
+
+
+def make_sessionmaker():
+    """Deprecated: use get_sessionmaker() instead."""
+    return get_sessionmaker()
+
+
+# Callable for backward compatibility with imports like `from app.core.db import sessionmaker`
+sessionmaker = get_sessionmaker
 
 
 @asynccontextmanager
@@ -52,7 +81,8 @@ async def tenant_session(workspace_id: UUID | str) -> AsyncIterator[AsyncSession
     SET LOCAL is transaction-scoped, so the setting cannot leak into another
     request that reuses this pooled connection.
     """
-    async with sessionmaker() as session:
+    sm = make_sessionmaker()
+    async with sm() as session:
         await session.execute(
             text("SET LOCAL app.workspace_id = :wid"), {"wid": str(workspace_id)}
         )
@@ -70,7 +100,8 @@ async def system_session() -> AsyncIterator[AsyncSession]:
 
     Rare by design. If a request handler reaches for this, that's a bug.
     """
-    async with sessionmaker() as session:
+    sm = make_sessionmaker()
+    async with sm() as session:
         try:
             yield session
             await session.commit()
@@ -81,7 +112,8 @@ async def system_session() -> AsyncIterator[AsyncSession]:
 
 async def healthy() -> bool:
     try:
-        async with engine.connect() as conn:
+        eng = init_engine()
+        async with eng.connect() as conn:
             await conn.execute(text("SELECT 1"))
         return True
     except Exception:

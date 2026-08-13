@@ -39,7 +39,7 @@ TOKEN = "https://oauth2.googleapis.com/token"
 
 @register
 class GmailAdapter(Connector):
-    source_kind = ChannelKind.GMAIL
+    source_kind = "gmail"
     supports_push = True
     scopes = (
         "https://www.googleapis.com/auth/gmail.readonly",
@@ -244,10 +244,15 @@ def _header(msg: dict[str, Any], name: str) -> str | None:
 
 
 def _parse_from(value: str) -> tuple[str, str]:
-    m = re.match(r'^\s*"?([^"<]*)"?\s*<?([^>]*)>?\s*$', value)
-    if not m:
-        return value, value
-    return m.group(1).strip(), m.group(2).strip()
+    # Try matching "Name" <email> format first
+    m = re.match(r'^\s*"?([^"<]*?)"?\s*<(.+?)>\s*$', value)
+    if m:
+        name = m.group(1).strip()
+        email = m.group(2).strip()
+        return name, email
+    # Fall back to just an email address
+    email = value.strip()
+    return email, email
 
 
 def _extract_body(payload: dict[str, Any]) -> tuple[str | None, str | None]:

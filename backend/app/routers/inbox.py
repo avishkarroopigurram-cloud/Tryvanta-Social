@@ -72,13 +72,13 @@ async def list_threads(
         .where(InboundObject.workspace_id == user.workspace_id, InboundObject.state == state)
     )
     if channel:
-        stmt = stmt.where(SourceAccount.kind.in_(channel))
+        stmt = stmt.where(SourceAccount.source_kind.in_(channel))
 
     # Only join intelligence when a filter or sort actually needs it — the
     # default listing is the hot path and shouldn't pay for a join it ignores.
     if category or min_opportunity or sort in {"opportunity", "urgency"}:
         stmt = stmt.join(
-            Signal, Signal.thread_id == InboundObject.id
+            Signal, Signal.object_id == InboundObject.id
         )
         if category:
             stmt = stmt.where(Signal.category.in_(category))
@@ -136,7 +136,7 @@ async def get_thread(thread_id: UUID, user: CurrentUser, db: DB) -> ThreadDetail
                 "sent_at": m.sent_at.isoformat(),
                 "body": m.decrypt(key),
             }
-            for m in obj.payloads
+            for m in thread.payloads
         ],
     )
 
@@ -175,7 +175,7 @@ async def draft(thread_id: UUID, payload: DraftIn, user: CurrentUser, db: DB, ai
         length=payload.length,
     )
     row = AIDraft(
-        workspace_id=user.workspace_id, object_id=obj.id,
+        workspace_id=user.workspace_id, object_id=thread.id,
         tone=payload.tone, body=body, created_by=user.user_id,
     )
     db.add(row)
@@ -198,19 +198,19 @@ async def set_state(
             "Snoozing needs a time to wake up.",
             fix="Send snoozed_until, or pick a different state.",
         )
-    obj.state = payload.state
+    thread.state = payload.state
     thread.snoozed_until = payload.snoozed_until
     if payload.state != "open":
-        obj.is_unread = False
+        thread.is_unread = False
     await audit(
         db, user, action="obj.state", resource="thread",
         resource_id=str(thread_id), request=request, to=payload.state,
     )
-    return {"id": str(thread_id), "state": obj.state}
+    return {"id": str(thread_id), "state": thread.state}
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
-async def _load(db, thread_id: UUID, workspace_id: UUID) -> Thread:
+async def _load(db, thread_id: UUID, workspace_id: UUID) -> InboundObject:
     thread = await db.scalar(
         select(InboundObject)
         .options(
@@ -230,10 +230,10 @@ def _present(t: InboundObject) -> ThreadOut:
     last = t.payloads[-1] if t.payloads else None
     return ThreadOut(
         id=t.id,
-        channel=str(t.account.source_kind),
-        subject=t.subject,
+        channel=str(t.source_account.source_kind),
+        subject=t.title,
         snippet=t.snippet or "",
-        sender=last.author_name if last else "",
+        sender=last.actor_name if last else "",
         unread=t.is_unread,
         starred=t.is_starred,
         last_activity_at=t.last_activity_at,

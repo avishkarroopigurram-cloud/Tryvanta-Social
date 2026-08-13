@@ -58,31 +58,52 @@ class NormalizedPayload(BaseModel):
     # Gmail needs a Message-Id header, Slack needs a thread_ts, Meta needs a
     # recipient id. Rather than model all of them, the adapter that produced
     # the message is the only thing that has to understand it.
-    reply_ref: dict[str, Any] = Field(default_factory=dict)
+    action_ref: dict[str, Any] = Field(default_factory=dict)
 
 
 class NormalizedObject(BaseModel):
     external_id: str
     subject: str | None = None
     snippet: str = ""
-    messages: list[NormalizedPayload]
-    last_message_at: datetime
+    object_kind: str = "message"
+    payloads: list[NormalizedPayload] = Field(default_factory=list)
+    messages: list[NormalizedPayload] = Field(default_factory=list)
+    last_activity_at: datetime
     is_unread: bool = True
     raw_kind: str | None = None    # "review", "comment", "dm" — for the UI label
+
+    def model_post_init(self, __context):
+        if self.payloads and not self.messages:
+            self.messages = self.payloads
+        elif self.messages and not self.payloads:
+            self.payloads = self.messages
+        elif not self.messages and not self.payloads:
+            self.payloads = []
+            self.messages = []
+        else:
+            self.messages = self.payloads
+            self.payloads = self.messages
 
     @property
     def counterpart(self) -> Author | None:
         """The other side of the conversation — who the CRM should file this under."""
-        return next((m.author for m in self.messages if not m.author.is_self), None)
+        return next((m.author for m in self.payloads if not m.author.is_self), None)
 
 
 class SyncResult(BaseModel):
     threads: list[NormalizedObject] = Field(default_factory=list)
+    objects: list[NormalizedObject] = Field(default_factory=list)
     cursor: str | None = None
     has_more: bool = False
     # Set when the provider pushed back. The scheduler respects this instead of
     # retrying blindly and burning the account's quota.
     retry_after_s: int | None = None
+
+    def model_post_init(self, __context):
+        if not self.objects and self.threads:
+            self.objects = self.threads
+        elif self.objects and not self.threads:
+            self.threads = self.objects
 
 
 class AuthBundle(BaseModel):

@@ -69,10 +69,12 @@ TONES = {
 
 
 async def draft_reply(
-    router: AIRouter, *, object_text: str, tone: str, voice_samples: list[str], length: str = "same"
+    router: AIRouter, *, object_text: str | None = None, thread_text: str | None = None,
+    tone: str = "professional", voice_samples: list[str] | None = None, length: str = "same"
 ) -> str:
     """Drafts in the user's own voice — past accepted replies are the style guide."""
-    voice = "\n---\n".join(voice_samples[:5]) or "(no samples yet)"
+    text = object_text if object_text is not None else (thread_text or "")
+    voice = "\n---\n".join((voice_samples or [])[:5]) or "(no samples yet)"
     system = (
         f"You draft replies for a busy professional. Tone: {TONES.get(tone, TONES['professional'])}\n"
         f"Match the vocabulary and rhythm of these replies they wrote themselves:\n{voice}\n\n"
@@ -80,6 +82,6 @@ async def draft_reply(
         "no square-bracket blanks. If a fact is genuinely unknown, leave it out rather "
         "than inventing it."
     )
-    prompt = f"Length: {length}\n\nThread:\n{object_text[:8000]}"
+    prompt = f"Length: {length}\n\nThread:\n{text[:8000]}"
     completion = await router.complete(Task.DRAFT_REPLY, system=system, prompt=prompt, temperature=0.6)
     return completion.text.strip()
