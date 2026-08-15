@@ -18,7 +18,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.connectors.registry import load_all
 from app.core.config import settings
-from app.core.db import engine
+from app.core.db import engine, init_engine
 from app.core.errors import AppError, RateLimited
 from app.core.ratelimit import RateLimiter
 from app.routers import (
@@ -32,13 +32,15 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_all()  # every adapter self-registers on import
+    init_engine()
     app.state.limiter = await RateLimiter.create(settings.redis_url)
     app.state.queue = await create_pool(_redis_settings())
     log.info("api.start", environment=settings.environment)
     yield
     await app.state.limiter.close()
     await app.state.queue.aclose()
-    await engine.dispose()
+    if engine is not None:
+        await engine.dispose()
     log.info("api.stop")
 
 

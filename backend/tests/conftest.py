@@ -20,12 +20,12 @@ os.environ.setdefault("APP_SECRET", "test-secret-not-used-in-production")
 
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from sqlalchemy.pool import NullPool  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
-from app.core.db import Base  # noqa: E402
+from app.core.db import Base, init_engine  # noqa: E402
 from app.core.crypto import new_workspace_key  # noqa: E402
 from app.core.deps import get_db, get_principal, issue_session, Principal  # noqa: E402
-from app.main import app  # noqa: E402
 from app.models import User, Workspace, WorkspaceMember, SourceAccount  # noqa: E402
 
 
@@ -38,7 +38,7 @@ def event_loop():
 
 @pytest_asyncio.fixture(scope="session")
 async def engine():
-    eng = create_async_engine(settings.database_url, poolclass=None)
+    eng = init_engine()
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -51,7 +51,7 @@ async def db(engine) -> AsyncIterator[AsyncSession]:
     """Each test runs inside a transaction that is rolled back afterwards."""
     async with engine.connect() as connection:
         transaction = await connection.begin()
-        session = async_sessionmaker(bind=connection, expire_on_commit=False)()
+        session = async_sessionmaker(bind=connection, expire_on_commit=False, autoflush=False)()
         yield session
         await session.close()
         await transaction.rollback()
@@ -80,6 +80,8 @@ async def client(db, workspace) -> AsyncIterator[AsyncClient]:
     the test body — otherwise assertions would read a database the handler
     never wrote to.
     """
+    from app.main import app  # noqa: E402
+
     principal = Principal(
         user_id=workspace.owner_id, workspace_id=workspace.id,
         role="owner", email="test@tryvanta.social",

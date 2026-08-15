@@ -224,3 +224,10 @@ def test_signal_model_has_object_kind_column():
     from app.models import Signal
     import sqlalchemy as sa
     assert "object_kind" in Signal.__table__.c
+
+
+def test_signal_object_kind_has_allowed_values_constraint():
+    from app.models import Signal, OBJECT_KINDS
+    constraint_names = {c.name for c in Signal.__table__.constraints if getattr(c, "name", None)}
+    assert "ck_signal_object_kind" in constraint_names
+    assert tuple(OBJECT_KINDS) == ("message", "event", "work_item", "document", "metric", "alert")

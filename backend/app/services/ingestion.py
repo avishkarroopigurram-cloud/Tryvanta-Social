@@ -6,7 +6,7 @@ with the same input and produce no second row and no second notification.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import structlog
 from sqlalchemy import select
@@ -25,11 +25,10 @@ log = structlog.get_logger()
 class IngestOutcome:
     threads_created: int = 0
     messages_created: int = 0
+    objects_created: int = 0
+    payloads_created: int = 0
     contacts_created: int = 0
-    needs_signals: list[str] = None  # thread ids to classify
-
-    def __post_init__(self) -> None:
-        self.needs_signals = self.needs_signals or []
+    needs_signals: list[str] = field(default_factory=list)
 
 
 async def ingest(
@@ -60,9 +59,9 @@ async def ingest(
                 contact_id=contact_id,
                 object_kind=nt.object_kind,
                 external_id=nt.external_id,
-                title=nt.title,
+                title=nt.subject,
                 snippet=nt.snippet,
-                payload=nt.payload if hasattr(nt, 'payload') else {},
+                payload={},
                 is_unread=nt.is_unread,
                 last_activity_at=nt.last_activity_at,
                 payload_count=len(nt.payloads),
@@ -84,7 +83,7 @@ async def ingest(
         out.objects_created += int(is_new)
 
         added = 0
-        for m in nt.messages:
+        for m in nt.payloads:
             msg = (
                 insert(InboundPayload)
                 .values(
@@ -92,11 +91,11 @@ async def ingest(
                     object_id=object_id,
                     external_id=m.external_id,
                     direction=m.direction,
-                    author_name=m.author.name,
-                    author_handle=m.author.handle,
+                    actor_name=m.author.name,
+                    actor_handle=m.author.handle,
                     # Bodies are sealed with the workspace key and bound to the
                     # thread, so a leaked row can't be decrypted out of context.
-                    body_enc=seal(m.body_text, key, aad=str(thread_id)),
+                    body_enc=seal(m.body_text, key, aad=str(object_id)),
                     action_ref=m.action_ref,
                     body_html=m.body_html,
                     attachments=m.attachments,

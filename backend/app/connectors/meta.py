@@ -178,19 +178,19 @@ class _MetaBase(Connector):
 
 @register
 class InstagramAdapter(_MetaBase):
-    source_kind = ChannelKind.INSTAGRAM
+    source_kind = "instagram"
     scopes = ("instagram_basic", "instagram_manage_messages", "pages_show_list")
 
 
 @register
 class MessengerAdapter(_MetaBase):
-    source_kind = ChannelKind.MESSENGER
+    source_kind = "messenger"
     scopes = ("pages_messaging", "pages_manage_metadata", "pages_show_list")
 
 
 @register
 class WhatsAppAdapter(_MetaBase):
-    source_kind = ChannelKind.WHATSAPP
+    source_kind = "whatsapp"
     scopes = ("whatsapp_business_messaging", "whatsapp_business_management")
 
     async def parse_webhook(

@@ -3,8 +3,8 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /srv
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libpq5 \
  && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install -r requirements.txt -r requirements-dev.txt
 COPY . .
 RUN useradd -m app && chown -R app /srv
 USER app

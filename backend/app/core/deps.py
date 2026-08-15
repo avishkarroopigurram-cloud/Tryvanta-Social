@@ -131,7 +131,9 @@ def rate_limit(*, burst: int, per_second: float, cost: int = 1):
     single request there is worth a hundred cheap ones downstream."""
 
     async def guard(request: Request, user: CurrentUser) -> None:
-        limiter = request.app.state.limiter
+        limiter = getattr(request.app.state, "limiter", None)
+        if limiter is None:
+            return
         key = f"{user.workspace_id}:{request.url.path}"
         if not await limiter.allow(key, burst=burst, per_second=per_second, cost=cost):
             raise RateLimited(int(cost / per_second))

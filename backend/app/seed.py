@@ -206,7 +206,7 @@ async def seed(reset: bool = True) -> None:
                 sent_at=sent,
             ))
             db.add(Signal(
-                workspace_id=workspace.id, object_id=obj.id,
+                workspace_id=workspace.id, object_id=obj.id, object_kind=obj.object_kind,
                 category=spec["category"], urgency=spec["urg"],
                 opportunity_score=spec["opp"], opportunity_kind=spec["kind_opp"],
                 estimated_value_usd=spec["value"], summary=spec["summary"],

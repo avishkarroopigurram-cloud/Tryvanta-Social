@@ -24,7 +24,7 @@ from app.core.config import settings
 
 @register
 class LinkedInAdapter(Connector):
-    source_kind = ChannelKind.LINKEDIN
+    source_kind = "linkedin"
     poll_interval_s = 180
     scopes = ("r_liteprofile", "r_organization_social", "w_member_social")
 
@@ -113,7 +113,7 @@ class LinkedInAdapter(Connector):
 
 @register
 class XAdapter(Connector):
-    source_kind = ChannelKind.X
+    source_kind = "x"
     poll_interval_s = 900        # free tier reads are scarce; don't burn them
     scopes = ("tweet.read", "tweet.write", "users.read", "offline.access")
 
@@ -191,7 +191,7 @@ class XAdapter(Connector):
 
 @register
 class YouTubeAdapter(Connector):
-    source_kind = ChannelKind.YOUTUBE
+    source_kind = "youtube"
     poll_interval_s = 600
     supports_send = True
     scopes = ("https://www.googleapis.com/auth/youtube.force-ssl",)

@@ -91,7 +91,7 @@ async def best_times(db: AsyncSession, *, workspace_id, channel: str) -> list[tu
         .join(SourceAccount, SourceAccount.id == ScheduledPost.source_account_id)
         .where(
             ScheduledPost.workspace_id == workspace_id,
-            SourceAccount.kind == channel,
+            SourceAccount.source_kind == channel,
             ScheduledPost.status == "published",
             ScheduledPost.scheduled_for > datetime.now(UTC) - timedelta(days=180),
         )
